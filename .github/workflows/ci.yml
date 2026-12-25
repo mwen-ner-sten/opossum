@@ -94,9 +94,6 @@ jobs:
       - name: End-to-end (Electron + Playwright)
         run: npx playwright test
       - name: Portable build
-        env:
-          # Temporary: per-phase timing while measuring this step.
-          DEBUG: electron-builder,electron-rebuild
         run: npx electron-builder --win portable --x64 --publish never
       - uses: actions/upload-artifact@v7
         if: always()
