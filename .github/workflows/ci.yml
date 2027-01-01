@@ -38,8 +38,81 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
 
-  verify:
-    name: Tests, build, end-to-end, portable exe (Windows)
+  unit:
+    name: Tests with coverage (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Restore node_modules
+        id: modules
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('package-lock.json') }}
+      # The three Windows jobs share one cache key and whichever finishes first saves it, so each
+      # one installs the same tree, Electron binary included.
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npx install-electron
+
+      # Unit and integration tests mock ping.exe and use Windows sockets.
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+
+  e2e:
+    name: Build and end-to-end (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Restore node_modules
+        id: modules
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('package-lock.json') }}
+      # The three Windows jobs share one cache key and whichever finishes first saves it, so each
+      # one installs the same tree, Electron binary included.
+      - if: steps.modules.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npx install-electron
+      - name: Compute build number (commit count)
+        id: buildnum
+        shell: bash
+        run: |
+          count=$(git rev-list --count HEAD)
+          sha=$(git rev-parse --short HEAD)
+          version=$(node -p "require('./package.json').version")
+          echo "BUILD_NUMBER=$count" >> "$GITHUB_ENV"
+          echo "label=$version.$count-$sha" >> "$GITHUB_OUTPUT"
+      - run: npm run build
+      - name: End-to-end (Electron + Playwright)
+        run: npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-results-${{ steps.buildnum.outputs.label }}
+          path: test-results/
+          if-no-files-found: ignore
+
+  package:
+    name: Build and portable exe (Windows)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -63,18 +136,12 @@ jobs:
             ~\AppData\Local\electron-builder\Cache
           key: ${{ runner.os }}-electron-${{ hashFiles('package-lock.json') }}
           restore-keys: ${{ runner.os }}-electron-
+      # The three Windows jobs share one cache key and whichever finishes first saves it, so each
+      # one installs the same tree, Electron binary included.
       - if: steps.modules.outputs.cache-hit != 'true'
-        run: npm ci
-
-      # Unit and integration tests mock ping.exe and use Windows sockets.
-      - run: npm run test:coverage
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: coverage
-          path: coverage/
-          if-no-files-found: ignore
-
+        run: |
+          npm ci
+          npx install-electron
       - name: Compute build number (commit count)
         id: buildnum
         shell: bash
@@ -85,15 +152,30 @@ jobs:
           echo "BUILD_NUMBER=$count" >> "$GITHUB_ENV"
           echo "label=$version.$count-$sha" >> "$GITHUB_OUTPUT"
       - run: npm run build
-      - name: End-to-end (Electron + Playwright)
-        run: npx playwright test
       - name: Portable build
         run: npx electron-builder --win portable --x64 --publish never
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: opossum-portable-${{ steps.buildnum.outputs.label }}
-          path: |
-            release/*.exe
-            test-results/
+          path: release/*.exe
           if-no-files-found: ignore
+
+  # The rulesets on dev and main require a check with exactly this name.
+  verify:
+    name: Tests, build, end-to-end, portable exe (Windows)
+    needs: [unit, e2e, package]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every Windows job to have succeeded
+        env:
+          UNIT: ${{ needs.unit.result }}
+          E2E: ${{ needs.e2e.result }}
+          PACKAGE: ${{ needs.package.result }}
+        run: |
+          echo "unit=$UNIT e2e=$E2E package=$PACKAGE"
+          test "$UNIT" = success
+          test "$E2E" = success
+          test "$PACKAGE" = success
