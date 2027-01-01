@@ -13,6 +13,12 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # electron-builder spends most of the Windows job compressing the portable exe. Pull requests only
+  # need proof that it packages, so they use light compression. Pushes to dev and main keep level 9,
+  # electron-builder's default. release.yml does not set this.
+  ELECTRON_BUILDER_COMPRESSION_LEVEL: ${{ github.event_name == 'pull_request' && '1' || '9' }}
+
 jobs:
   checks:
     name: Format, lint, typecheck
