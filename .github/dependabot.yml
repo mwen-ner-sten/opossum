@@ -11,6 +11,11 @@ updates:
     groups:
       npm-dependencies:
         patterns: ['*']
+    ignore:
+      # typescript-eslint supports TypeScript below 6.1 only. A newer version makes
+      # `npm ci` fail for the whole weekly group. Remove once its peer range allows it.
+      - dependency-name: typescript
+        versions: ['>=6.1.0']
     commit-message:
       prefix: chore
       include: scope
