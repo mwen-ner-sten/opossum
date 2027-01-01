@@ -136,7 +136,10 @@ describe('check dependencies', () => {
   it('runs dependents once their precursor passes, and stops at the first failing hop', async () => {
     const { scheduler, runs, stateOf } = harness('PASS');
     scheduler.start();
-    await tick(60);
+    await waitFor(
+      () => runs.length >= 3 && stateOf('web')?.result?.category === 'blocked',
+      'ping, rdp and ssh to run and web to be blocked',
+    );
     expect(runs.slice(0, 3).sort()).toEqual(['ping', 'rdp', 'ssh']);
     expect(runs).not.toContain('web'); // rdp (tcp runner) fails, so web is blocked
     expect(stateOf('rdp')?.status).toBe('FAIL');
@@ -166,7 +169,7 @@ describe('check dependencies', () => {
     expect(runs).toEqual(['ping']);
     pingStatus = 'PASS';
     scheduler.runCheck('site', 'ping');
-    await tick(60);
+    await waitFor(() => runs.length === 3, 'ssh to re-run after recovery');
     expect(runs).toEqual(['ping', 'ping', 'ssh']);
     await scheduler.stop();
   });
